@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 
-{% block title %}Scan{% endblock %}
+{% block title %} 
+    Scan 
+{% endblock %}
 
 {% block head %}
     <link rel="stylesheet" href="{{ url_for('static', path='css/staper.css') }}">
@@ -10,7 +12,8 @@
     <div class="container wide">
         <div class="panel">
             <h2> Git-Repository </h2>
-
+            
+            <!-- Payload -->
             <form id="analyzeForm" action="/static_analyze/codeql" method="POST" class="form-row">
                 <div class="field">
                     <label for="repo_url">Repository URL</label>
@@ -27,15 +30,13 @@
                     <select id="language" name="language" required>
                         <option value="python" selected>Python</option>
                         <option value="java">Java</option>
-                        <option value="c">C</option>
-                        <option value="cpp">C++</option>
-                        <option value="golang">Golang</option>
                     </select>
                 </div>
 
                 <button type="submit">Scan</button>
             </form>
-
+            
+            <!-- Stepper progress line-->
             <div id="stepper-container" class="stepper-container">
                 <div class="step" data-step="codeql">
                     <div class="step-circle"></div>

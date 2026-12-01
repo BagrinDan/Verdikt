@@ -9,7 +9,7 @@ from app.models.responses.codeql_scan_result import CodeQlScanResult
 from app.models.domain.taint_path import TaintPath
 from app.pipeline.sarif_parser import SarifParser
 from app.service.interface.code_scan_interface import CodeQlScanInterface
-
+from app.pipeline.detector import Detector
 
 # Параметры алертов. Чем выше значения тем больше подробностей
 INITIAL_CONTEXT_LINES = 5      
@@ -19,8 +19,14 @@ MAX_FLOWS_PER_RESULT = 5
 # и вернуть поэтапную информацию 
 
 class ScanOrchestrator:
-    def __init__(self, codeql: CodeQlScanInterface):
+    def __init__(
+            self, 
+            codeql: CodeQlScanInterface,
+            detector: Detector
+    ):
         self.codeql = codeql
+        self.detector = detector
+
 
     async def run(self, payload: ScanRequest) -> AsyncIterator[ProgressEvent]:
         step = Step.CODEQL
@@ -30,14 +36,34 @@ class ScanOrchestrator:
             scan = await self.codeql.run_full_scan(payload)
             yield ProgressEvent.completed(step, f"SARIF: {scan.sarif_path.name}")
 
-            # 2. Разбор SARIF в TaintPath
+
+            # 1.1 Объядинение SARIF и исходников 
             yield ProgressEvent.active(step, "Resolving SARIF")
             paths = await self._build_taint_paths(scan)
             yield ProgressEvent.completed(step, f"Total of paths: {len(paths)}")
 
+
             # 3. Детектор (Salieri)
+            step = Step.SALIERI
             
+            total = min(len(paths), 10)
+            pairs = []
+
+            for i, path in enumerate(paths[:10], 1):
+                yield ProgressEvent.active(step, f"Alert {i} of {total}", current=i, total=total)
+                result = await self.detector.detect(path)
+                pairs.append((path, result))
+
+            yield ProgressEvent.completed(step, f"{result.verdict.value}, confidence={result.confidence:.2f}")
+
+
             # 4. Отчет (Amadeus)
+            step = Step.AMADEUS
+            path, result = pairs[0]   
+              
+            yield ProgressEvent.active(step, f"{path.finding_id}: {result.verdict.value} ({result.confidence:.2f})")
+
+        
             
         except Exception as e:
             logger.exception("[ERROR | orchestrator] scan failed at step={}", step)

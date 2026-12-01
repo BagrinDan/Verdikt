@@ -29,6 +29,7 @@ class OllamaService(LlmInterface):
             options={"num_predict": max_tokens, "temperature": 0, "num_ctx": 8192},
             keep_alive="30m",
             logprobs=logprobs,
+            think=False,
             top_logprobs=20 if logprobs else None,
         )
         return LlmReply(
@@ -40,15 +41,28 @@ class OllamaService(LlmInterface):
             top_logprobs=[(t.token, t.logprob) for t in request.logprobs[0].top_logprobs] if logprobs and request.logprobs else [],
         )
 
+    async def list_models(self) -> list[dict]:
+        response = await self.client.list()
+        all_models = []
+
+        for i in response.models:
+            all_models.append({
+                "name": i.model,
+                "params": i.details.parameter_size,
+                "quant": i.details.quantization_level
+            })
+
+        return all_models
+
 
 # [DETELE_ME or SMOKE_TEST_ME] For a quick test 
 if __name__ == "__main__":
     import asyncio
 
     model = "qwen2.5:0.5b"
-    question = "Answer PONG"
+    question = "what is 2+2"
 
-    async def _demo():
+    async def _chat_test():
         r = await OllamaService().chat(
             model,
             [{
@@ -60,4 +74,10 @@ if __name__ == "__main__":
         print("metrics:", r.metrics)
         print("top_logprobs:", r.top_logprobs[:5])
 
-    asyncio.run(_demo())
+    async def _list_test():
+        models = await OllamaService().list_models()
+        for m in models:
+            print(m)
+
+    asyncio.run(_list_test())
+    #asyncio.run(_chat_test())

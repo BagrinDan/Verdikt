@@ -17,3 +17,9 @@ class StageStatus(str, Enum):
     OK = "ok"
     ERROR = "error"
     SKIPPED = "skipped"
+
+
+class Verdict(str, Enum):
+    REAL = "real"
+    FALSE_POSITIVE = "false_positive"
+    UNKNOWN = "unknown"
