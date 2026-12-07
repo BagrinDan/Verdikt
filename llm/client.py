@@ -1,9 +1,9 @@
 from abc import ABC, abstractmethod
-from app.models.responses.llm_reply import LlmReply
+from llm.models.llm_reply import LlmReply
 
 
 
-class LlmInterface(ABC):
+class LlmClient(ABC):
     @abstractmethod
     async def chat(self, 
                    model: str,

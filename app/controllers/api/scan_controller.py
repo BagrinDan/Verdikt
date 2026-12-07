@@ -17,7 +17,9 @@ async def start_scan(payload: ScanRequest,
                      orchestrator: ScanOrchestrator = Depends(ScanOrchestrator.create)):   
     async def stream():
         async for event in orchestrator.run(payload):
-            print("[LOGSS]" + event.model_dump_json() + "\n")
+            
+            logger.info("[ScanController | INFO]" + event.model_dump_json() + "\n")
+            
             yield event.model_dump_json() + "\n"
     
     return StreamingResponse(stream(), media_type="application/x-ndjson")

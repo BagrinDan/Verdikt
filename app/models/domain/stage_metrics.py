@@ -1,4 +1,4 @@
-from abc import BaseModel
+from pydantic import BaseModel
 
 from app.models.domain.enums import StageStatus
 from app.models.domain.enums import Step

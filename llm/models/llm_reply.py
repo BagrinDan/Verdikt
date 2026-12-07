@@ -1,7 +1,7 @@
 
 
 from pydantic import BaseModel
-from app.models.domain.llm_metrics_base import LlmMetrics
+from llm.models.llm_metrics import LlmMetrics
 
 
 

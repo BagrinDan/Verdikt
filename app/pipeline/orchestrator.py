@@ -4,15 +4,17 @@ from loguru import logger
 
 from app.models.domain.progress_event import ProgressEvent
 from app.models.requests.scan_request import ScanRequest
-from app.models.domain.enums import Step, Verdict
+from app.models.domain.enums import Step
 from app.models.responses.codeql_scan_result import CodeQlScanResult
 from app.models.domain.taint_path import TaintPath
 from app.pipeline.sarif_parser import SarifParser
 from app.service.codeql_scan_service import CodeQlScanService
 from app.service.interface.code_scan_interface import CodeQlScanInterface
-from app.pipeline.detector import Detector
-from app.pipeline.advisor import Advisor
-from app.service.ollama_service import OllamaService
+from llm.detector import Detector
+from llm.advisor import Advisor
+from llm.ollama_client import OllamaClient
+from llm.models.verdict import Verdict
+from app.helper.render_alert import render_alert
 from app.service.settings_service import SettingsService
 from app.config.settings import settings
 from app.models.domain.finding import Finding
@@ -65,7 +67,7 @@ class ScanOrchestrator:
             for i, path in enumerate(selected, 1):
                 yield ProgressEvent.active(step, f"Alert {i} of {total}", current=i, total=total)
                 try:
-                    result = await self.detector.detect(path)
+                    result = await self.detector.detect(render_alert(path))
                 except Exception:
                     logger.exception("[ERROR | Orchestrator] detector failed on {}", path.finding_id)
                     continue
@@ -89,7 +91,8 @@ class ScanOrchestrator:
             for i, finding in enumerate(suspicious, 1):
                 yield ProgressEvent.active(step, f"Advice {i} of {total}", current=i, total=total)
                 try:
-                    finding.advice = await self.advisor.advise(finding.path, finding.detector)
+                    finding.advice = await self.advisor.advise(render_alert(finding.path), finding.detector,
+                                                                    alert_id=finding.path.finding_id)
                 except Exception:
                     logger.exception("[ERROR | Orchestrator] advisor failed on {}", finding.path.finding_id)
 
@@ -116,7 +119,7 @@ class ScanOrchestrator:
     @classmethod
     def create(cls) -> "ScanOrchestrator":
         profile = SettingsService().get_active_profile()      
-        client = OllamaService(host=settings.ollama_url)      
+        client = OllamaClient(host=settings.ollama_url)      
         
         return cls(
             codeql=CodeQlScanService(),

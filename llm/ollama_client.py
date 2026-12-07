@@ -4,13 +4,13 @@ from loguru import logger
 from ollama import AsyncClient
 
 
-from app.models.domain.llm_metrics_base import LlmMetrics
-from app.models.responses.llm_reply import LlmReply
-from app.service.interface.llm_interface import LlmInterface
+from llm.models.llm_metrics import LlmMetrics
+from llm.models.llm_reply import LlmReply
+from llm.client import LlmClient
 
 
 
-class OllamaService(LlmInterface):
+class OllamaClient(LlmClient):
     def __init__(
             self, 
             host: str = "http://localhost:11434", # TODO: Change 
@@ -63,7 +63,7 @@ if __name__ == "__main__":
     question = "what is 2+2"
 
     async def _chat_test():
-        r = await OllamaService().chat(
+        r = await OllamaClient().chat(
             model,
             [{
               "role": "user", 
@@ -75,7 +75,7 @@ if __name__ == "__main__":
         print("top_logprobs:", r.top_logprobs[:5])
 
     async def _list_test():
-        models = await OllamaService().list_models()
+        models = await OllamaClient().list_models()
         for m in models:
             print(m)
 

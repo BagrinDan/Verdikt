@@ -3,18 +3,28 @@ from typing import Literal
 from pydantic import BaseModel
 
 
-class FindingView(BaseModel):
-    """Плоский вид алерта для страницы Results (то, что читает results.js)."""
+class FindingRow(BaseModel):
+    """Строка списка на странице Results."""
 
     id: str
     verdict: Literal["real", "false_positive", "unknown"]
-    confidence: Literal["high", "medium", "low"]
+    confidence: Literal["high", "medium", "low"] | None = None
     rule: str
     file: str
+    why: str = ""            
+
+
+class Stats(BaseModel):
+    """Время и токены каждого компонента."""
+
+    detector: str = ""
+    advisor: str = ""
+
+
+class FindingDetail(FindingRow):
+    """Деталь находки: строка списка + то, что нужно панели справа."""
+
     cwe: str = ""
-    why: str = ""
-    reason: str = ""         # страница берёт reason для ложных срабатываний
     advice: str = ""
     code: str = ""
-    salieri: str = ""        # время и токены детектора
-    amadeus: str = ""        # время и токены советника
+    stats: Stats = Stats()

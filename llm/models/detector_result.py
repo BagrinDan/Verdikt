@@ -2,8 +2,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.models.domain.enums import Verdict
-from app.models.domain.llm_metrics_base import LlmMetrics
+from llm.models.verdict import Verdict
+from llm.models.llm_metrics import LlmMetrics
 
 
 class DetectorResult(BaseModel):

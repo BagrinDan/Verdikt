@@ -4,6 +4,7 @@ const STATUS = { real: "real", unknown: "undetermined", false_positive: "false p
 const $ = id => document.getElementById(id);
 
 let findings = [];
+let scanId = null;
 
 function el(tag, cls, text) {
     const e = document.createElement(tag);
@@ -20,7 +21,7 @@ function rowOf(f) {
     r.append(el("div", "icon", ICON[f.verdict]), info,
              el("span", "conf", f.confidence ? LABEL[f.confidence] : ""),
              el("span", "status", STATUS[f.verdict]));
-    if (f.verdict === "false_positive") r.append(el("div", "reason", f.reason || ""));
+    if (f.verdict === "false_positive") r.append(el("div", "reason", f.why || ""));
     r.onclick = () => openDrawer(f.id);
     return r;
 }
@@ -41,17 +42,25 @@ function render() {
     $("fp-summary").textContent = `Probably false positives (${fps.length}): kept for review, not deleted`;
 }
 
-function openDrawer(id) {
-    const f = findings.find(x => x.id === id), fp = f.verdict === "false_positive";
+async function openDrawer(id) {
+    const row = findings.find(x => x.id === id), fp = row.verdict === "false_positive";
     document.querySelectorAll(".row").forEach(r => r.classList.toggle("sel", r.dataset.id === id));
+    let f;
+    try {
+        const r = await fetch(`/api/results/${encodeURIComponent(scanId)}/${encodeURIComponent(id)}`);
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        f = await r.json();
+    } catch (e) {
+        f = { ...row, advice: "", code: "Could not load details: " + e.message, stats: {} };
+    }
     $("d-rule").textContent = f.rule;
     $("d-file").textContent = f.file;
     $("d-cwe").textContent = f.cwe || "";
-    $("d-why").textContent = fp ? f.reason : f.why;
+    $("d-why").textContent = f.why || "";
     $("d-advice").textContent = f.advice || "";
     $("d-code").textContent = f.code || "";
-    $("d-salieri").textContent = f.salieri || "";
-    $("d-amadeus").textContent = f.amadeus || "";
+    $("d-salieri").textContent = f.stats.detector || "";
+    $("d-amadeus").textContent = f.stats.advisor || "";
     // у ложных срабатываний нет совета: прячем совет, пометку и блок Amadeus
     $("d-advice").closest("details").hidden = fp;
     $("d-amadeus").closest("details").hidden = fp;
@@ -68,7 +77,7 @@ function closeDrawer() {
 
 async function load() {
     const params = new URLSearchParams(location.search);
-    let scanId = params.get("scan_id");
+    scanId = params.get("scan_id");
     if (!scanId) {
         // ссылка Results в шапке без параметра: берём последний скан и делаем адрес полным
         scanId = localStorage.getItem("last_scan_id");

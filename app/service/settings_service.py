@@ -5,15 +5,15 @@ from loguru import logger
 
 from app.config.settings import settings
 from app.models.domain.scan_profile import ScanProfile
-from app.service.ollama_service import OllamaService
+from llm.ollama_client import OllamaClient
 
 # data/ уже в .gitignore: настройки пользователя не попадают в репозиторий
 
 
 
 class SettingsService:
-    def __init__(self, client: OllamaService | None = None):
-        self.client = client or OllamaService(host=settings.ollama_url)
+    def __init__(self, client: OllamaClient | None = None):
+        self.client = client or OllamaClient(host=settings.ollama_url)
         self.profile_file = Path("data/user_config.json")
         self.presets  = {
             "quick": "Small context, few alerts. Minutes.",

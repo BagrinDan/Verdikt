@@ -5,7 +5,7 @@
     --warn: #d29922;     /* не определено */
 }
 
-.results { width: 90%; max-width: 1000px; margin-bottom: 60px; }
+.results { width: 90%; max-width: 1400px; margin-bottom: 60px; }
 
 /* итог */
 .summary { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }

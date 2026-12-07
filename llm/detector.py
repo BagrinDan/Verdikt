@@ -1,34 +1,32 @@
 
 import math
 
-from app.models.domain.llm_metrics_base import LlmMetrics
-from app.models.domain.taint_path import TaintPath
-from app.models.responses.llm_reply import LlmReply
-from app.service.interface.llm_interface import LlmInterface
-from app.models.domain.enums import Verdict
-from app.models.responses.detector_result import DetectorResult
-from app.helper.render_alert import render_alert
-from app.helper.prompts import detector_prompts
+from llm.models.llm_metrics import LlmMetrics
+from llm.models.llm_reply import LlmReply
+from llm.client import LlmClient
+from llm.models.verdict import Verdict
+from llm.models.detector_result import DetectorResult
+from llm.prompts import load
 
 
 class Detector:
     def __init__(
             self,
-            client: LlmInterface,
+            client: LlmClient,
             model: str
         ):
         self.client = client
         self.model = model
         self.reasoning_token = 500
         self.answer_tokens = 100
-        self.reasoning_prompt = detector_prompts.reasoning_prompt()
-        self.force_answer = detector_prompts.force_answer()
+        self.reasoning_prompt = load("detector_reasoning")
+        self.force_answer = load("detector_force_answer")
 
 
-    async def detect(self, path: TaintPath) -> DetectorResult:
+    async def detect(self, alert_text: str) -> DetectorResult:
         history = [{
             "role": "user", 
-            "content": self.reasoning_prompt.format(alert=render_alert(path))    
+            "content": self.reasoning_prompt.format(alert=alert_text)    
         }]
 
         thinking = await self.client.chat(
@@ -95,7 +93,6 @@ class Detector:
             if key in ("yes", "no") and logprob > best.get(key, -1e9):
                 best[key] = logprob
 
-
         if not best:
             return None
 
@@ -108,28 +105,3 @@ class Detector:
                           tokens_in=a.tokens_in + b.tokens_in,
                           tokens_out=a.tokens_out + b.tokens_out,
                           duration_s=round(a.duration_s + b.duration_s, 2))
-
-
-# Ручная проверка: python -m app.pipeline.detector   (из корня проекта, Ollama должна быть запущена)
-if __name__ == "__main__":
-    import asyncio
-
-    from app.pipeline.sarif_parser import SarifParser
-    from app.service.ollama_service import OllamaService
-
-    SARIF = "data/codeql/bench_java.sarif"
-    SOURCE_DIR = "benchmark/BenchmarkJava"
-    MODEL = "qwen2.5:0.5b"      
-    HOW_MANY = 3
-
-    async def _demo():
-        paths = SarifParser(source_dir=SOURCE_DIR, context_lines=5, max_flows_per_result=1).parse(SARIF)
-        detector = Detector(OllamaService(), MODEL)
-        for path in paths[:HOW_MANY]:
-            result = await detector.detect(path)
-            print(f"{path.finding_id} | {result.verdict.value} | confidence={result.confidence:.3f} "
-                  f"({result.confidence_source}) | {result.metrics.tokens_in} in / {result.metrics.tokens_out} out | "
-                  f"{result.metrics.duration_s} s")
-            print("   reasoning:", result.reasoning[:200].replace("\n", " "), "...")
-
-    asyncio.run(_demo())
