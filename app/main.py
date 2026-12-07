@@ -9,6 +9,8 @@ from app.controllers.pages.main_page import router as home_page
 from app.controllers.api.scan_controller import router as codeql_scan
 from app.controllers.api.settings_controller import router as settings_router
 from app.controllers.api.results_controller import router as results_controller
+from app.core.exceptions.base import AppException
+from app.core.error_handlers.app_exception_handler import app_exception_handler
 
 # =========
 # == App == 
@@ -18,6 +20,8 @@ app = FastAPI(
     description="Hybrid system for code analysis",
     version="0.0.1"
 )
+
+app.add_exception_handler(AppException, app_exception_handler)
 
 # =================
 # Mounting frontend

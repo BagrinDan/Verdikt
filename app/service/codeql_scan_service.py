@@ -7,10 +7,7 @@ from app.config.settings import settings
 from app.service.interface.code_scan_interface import CodeQlScanInterface
 from app.models.requests.scan_request import ScanRequest
 from app.executor.executor_handler import get_codeql_executor
-from app.helper.git_branch_check import check_remote_branch_exists
-from app.core.exceptions.git_branch_exception import GitBranchNotFoundError
 from app.models.responses.codeql_scan_result import CodeQlScanResult
-from app.helper.branch_switcher import switch
 
 # =========================================================================
 # Класс который отвечает за работу сканирования используя Codeql
@@ -58,22 +55,6 @@ class CodeQlScanService(CodeQlScanInterface):
     # для дальнейшей сохранения результат в codeql/results
     # ----------------------------------------------------------------
     async def clone_repo(self, payload: ScanRequest) -> Path:
-        # Проверяем бранч
-        branch_check = await check_remote_branch_exists(payload.repo_url, payload.branch)
-
-        # Если бранч не существует и он 'main' || 'master' то меняется на соответвующий бранч
-        # (Подробнее в app/helper/branch_switcher.py)
-        # В противном случае кидает ошибку
-        if branch_check is False:
-            if payload.branch == 'master' or payload.branch == 'main':
-                payload.branch = switch(payload.branch)
-            else:
-                raise GitBranchNotFoundError(
-                    repo_url=payload.repo_url,
-                    branch=payload.branch,
-                    message="In this repo there is not branch: " + payload.branch
-                )    
-
         # Инициализируем папки для CodeQL
         source_dir = self.workspace_dir / payload.scan_id
         result_dir = self.results_dir

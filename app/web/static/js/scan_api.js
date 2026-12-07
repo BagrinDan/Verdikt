@@ -15,6 +15,26 @@ function showMessage(message, type) {
     block.style.display = 'block';
 }
 
+async function readErrorMessage(response) {
+    const fallback = `Server error (${response.status})`;
+
+    try {
+        const { detail } = await response.json();
+
+        if (typeof detail === "string") return detail;
+
+        if (Array.isArray(detail)) {
+            return detail
+                .map(item => item.msg.replace("Value error, ", ""))
+                .join("; ");
+        }
+    } catch {
+        // тело ответа не JSON: покажем общий текст ниже
+    }
+
+    return fallback;
+}
+
 function markStepWorking(stepName) {
     const stepEl = document.querySelector(`.step[data-step="${stepName}"]`);
     if (stepEl) {
@@ -81,12 +101,7 @@ document.addEventListener('DOMContentLoaded', () => {
             
             // Если не ок то выводим ошибку 
             if (!response.ok) {
-                try {
-                    const errorData = await response.json();
-                    showMessage(errorData.detail || errorData.message || `Server error (${response.status})`, "error-alert");
-                } catch {
-                    showMessage(`Server error (${response.status})`, "error-alert");
-                }
+                showMessage(await readErrorMessage(response), "error-alert");
                 return;
             }
 

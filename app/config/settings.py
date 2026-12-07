@@ -7,7 +7,6 @@ class Settings(BaseSettings):
     # CodeQL
     codeql_workspace_dir: Path
     codeql_results_dir: Path
-    taint_path: Path
 
     codeql_execution_mode: str 
     codeql_container_name: str #= "verdikt-codeql"
