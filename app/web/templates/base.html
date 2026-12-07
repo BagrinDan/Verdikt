@@ -6,6 +6,7 @@
     <title>VERDIKT: {% block title %}{% endblock %}</title>
 
     <link rel="stylesheet" href="{{ url_for('static', path='css/index.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', path='css/settings.css') }}">
     {% block head %}{% endblock %}   
 </head>
 <body>
@@ -21,6 +22,34 @@
 
     {% block content %}{% endblock %}
 
+    <!-- Настройки: шестерёнка в правом верхнем углу, окно общее для всех страниц -->
+    <button type="button" id="settings-open" class="gear" aria-label="Settings" title="Settings">⚙</button>
+
+    <dialog id="settings-dialog" aria-labelledby="settings-title">
+        <h2 id="settings-title">Settings</h2>
+
+        <label for="set-preset">Scan preset</label>
+        <select id="set-preset">
+            <option value="quick">Quick</option>
+            <option value="standard">Standard</option>
+            <option value="deep">Deep</option>
+        </select>
+
+        <label for="set-detector">Detector model</label>
+        <select id="set-detector"></select>
+
+        <label for="set-advisor">Advisor model</label>
+        <select id="set-advisor"></select>
+
+        <p id="settings-msg"></p>
+        <p class="settings-hint">Applies to the next scan.</p>
+        <div class="actions">
+            <button type="button" id="settings-cancel">Cancel</button>
+            <button type="button" id="settings-save">Save</button>
+        </div>
+    </dialog>
+
+    <script src="{{ url_for('static', path='js/settings.js') }}"></script>
     {% block scripts %}{% endblock %}   
 </body>
 </html>

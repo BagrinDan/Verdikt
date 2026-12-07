@@ -4,16 +4,22 @@ from loguru import logger
 
 from app.models.domain.progress_event import ProgressEvent
 from app.models.requests.scan_request import ScanRequest
-from app.models.domain.enums import Step
+from app.models.domain.enums import Step, Verdict
 from app.models.responses.codeql_scan_result import CodeQlScanResult
 from app.models.domain.taint_path import TaintPath
 from app.pipeline.sarif_parser import SarifParser
+from app.service.codeql_scan_service import CodeQlScanService
 from app.service.interface.code_scan_interface import CodeQlScanInterface
 from app.pipeline.detector import Detector
+from app.pipeline.advisor import Advisor
+from app.service.ollama_service import OllamaService
+from app.service.settings_service import SettingsService
+from app.config.settings import settings
+from app.models.domain.finding import Finding
+from app.service.results_store import save_findings
+
 
 # Параметры алертов. Чем выше значения тем больше подробностей
-INITIAL_CONTEXT_LINES = 5      
-MAX_FLOWS_PER_RESULT = 5
 
 # Оркестратор который собирает все этапы в месте с целью выполнить работу
 # и вернуть поэтапную информацию 
@@ -22,10 +28,15 @@ class ScanOrchestrator:
     def __init__(
             self, 
             codeql: CodeQlScanInterface,
-            detector: Detector
+            detector: Detector,
+            advisor: Advisor
     ):
         self.codeql = codeql
         self.detector = detector
+        self.advisor = advisor
+        self.initial_context_lines = 5
+        self.max_flow_per_result = 5
+        self.max_alerts = 10
 
 
     async def run(self, payload: ScanRequest) -> AsyncIterator[ProgressEvent]:
@@ -45,26 +56,51 @@ class ScanOrchestrator:
 
             # 3. Детектор (Salieri)
             step = Step.SALIERI
-            
-            total = min(len(paths), 10)
-            pairs = []
 
-            for i, path in enumerate(paths[:10], 1):
+            selected = paths[:self.max_alerts]
+            total = len(selected)
+            findings: list[Finding] = []
+            logger.info(f"[INFO | Orchestrator] Detector: {self.detector.model}, alerts: {total}")
+            
+            for i, path in enumerate(selected, 1):
                 yield ProgressEvent.active(step, f"Alert {i} of {total}", current=i, total=total)
-                result = await self.detector.detect(path)
-                pairs.append((path, result))
+                try:
+                    result = await self.detector.detect(path)
+                except Exception:
+                    logger.exception("[ERROR | Orchestrator] detector failed on {}", path.finding_id)
+                    continue
+                findings.append(Finding(path=path, detector=result))
 
-            yield ProgressEvent.completed(step, f"{result.verdict.value}, confidence={result.confidence:.2f}")
+            if selected and not findings:
+                raise RuntimeError("Detector failed on every alert, check Ollama and the detector model")
+
+            save_findings(scan.scan_id, findings)      # вердикты сохранены, даже если Advisor упадёт
+            yield ProgressEvent.completed(step, f"Checked {len(findings)} of {total}")
 
 
-            # 4. Отчет (Amadeus)
+            # 4. Советы (Amadeus): ложные срабатывания пропускаем, UNKNOWN оставляем
             step = Step.AMADEUS
-            path, result = pairs[0]   
-              
-            yield ProgressEvent.active(step, f"{path.finding_id}: {result.verdict.value} ({result.confidence:.2f})")
 
-        
-            
+            # suspicious содержит те же объекты, что и findings: совет попадает в общий список
+            suspicious = [f for f in findings if f.detector.verdict != Verdict.FALSE_POSITIVE]
+            total = len(suspicious)
+            logger.info(f"[INFO | Orchestrator] Advisor: {self.advisor.model}, alerts: {total}")
+
+            for i, finding in enumerate(suspicious, 1):
+                yield ProgressEvent.active(step, f"Advice {i} of {total}", current=i, total=total)
+                try:
+                    finding.advice = await self.advisor.advise(finding.path, finding.detector)
+                except Exception:
+                    logger.exception("[ERROR | Orchestrator] advisor failed on {}", finding.path.finding_id)
+
+            advised = sum(f.advice is not None for f in suspicious)
+            if suspicious and not advised:
+                raise RuntimeError("Advisor failed on every alert, check Ollama and the advisor model")
+
+            save_findings(scan.scan_id, findings)      # теперь с советами
+            yield ProgressEvent.completed(step, f"Advice ready: {advised} of {total}", scan_id=str(scan.scan_id))
+
+
         except Exception as e:
             logger.exception("[ERROR | orchestrator] scan failed at step={}", step)
             yield ProgressEvent.error(step, str(e))
@@ -72,6 +108,18 @@ class ScanOrchestrator:
 
     async def _build_taint_paths(self, scan: CodeQlScanResult) -> list[TaintPath]:
         parser = SarifParser(source_dir=scan.source_dir,
-                             context_lines=INITIAL_CONTEXT_LINES,
-                             max_flows_per_result=MAX_FLOWS_PER_RESULT)
+                             context_lines=self.initial_context_lines,
+                             max_flows_per_result=self.max_flow_per_result)
         return await asyncio.to_thread(parser.parse, scan.sarif_path)
+
+
+    @classmethod
+    def create(cls) -> "ScanOrchestrator":
+        profile = SettingsService().get_active_profile()      
+        client = OllamaService(host=settings.ollama_url)      
+        
+        return cls(
+            codeql=CodeQlScanService(),
+            detector=Detector(client, profile.detector_model),
+            advisor=Advisor(client, profile.advisor_model),
+        )

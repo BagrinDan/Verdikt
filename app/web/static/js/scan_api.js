@@ -131,6 +131,11 @@ document.addEventListener('DOMContentLoaded', () => {
                             showMessage(data.message, "success-alert");     // показываем сообщение любого события
                         }
 
+                        // Финальное событие несёт scan_id: запоминаем, Results в шапке откроет этот скан
+                        if (data.scan_id) {
+                            localStorage.setItem("last_scan_id", data.scan_id);
+                        }
+
                     } catch (parseErr) {
                         console.error("Ошибка парсинга JSON:", line, parseErr);
                     }
