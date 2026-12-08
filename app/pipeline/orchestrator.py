@@ -4,23 +4,42 @@ from loguru import logger
 
 from app.models.domain.progress_event import ProgressEvent
 from app.models.requests.scan_request import ScanRequest
-from app.pipeline.sarif_parser import SarifParser
-from app.service.interface.code_scan_interface import CodeQlScanInterface
 from app.models.domain.enums import Step
 from app.models.responses.codeql_scan_result import CodeQlScanResult
 from app.models.domain.taint_path import TaintPath
+from app.pipeline.sarif_parser import SarifParser
+from app.service.codeql_scan_service import CodeQlScanService
+from app.service.interface.code_scan_interface import CodeQlScanInterface
+from llm.detector import Detector
+from llm.advisor import Advisor
+from llm.ollama_client import OllamaClient
+from llm.models.verdict import Verdict
+from app.helper.render_alert import render_alert
+from app.service.settings_service import SettingsService
+from app.config.settings import settings
+from app.models.domain.finding import Finding
+from app.service.results_store import save_findings
 
 
 # Параметры алертов. Чем выше значения тем больше подробностей
-INITIAL_CONTEXT_LINES = 5      
-MAX_FLOWS_PER_RESULT = 5
 
-# Оркестратор который собирает все этапы в месте в целью выполнить работу
+# Оркестратор который собирает все этапы в месте с целью выполнить работу
 # и вернуть поэтапную информацию 
 
 class ScanOrchestrator:
-    def __init__(self, codeql: CodeQlScanInterface):
+    def __init__(
+            self, 
+            codeql: CodeQlScanInterface,
+            detector: Detector,
+            advisor: Advisor
+    ):
         self.codeql = codeql
+        self.detector = detector
+        self.advisor = advisor
+        self.initial_context_lines = 5
+        self.max_flow_per_result = 5
+        self.max_alerts = 10
+
 
     async def run(self, payload: ScanRequest) -> AsyncIterator[ProgressEvent]:
         step = Step.CODEQL
@@ -30,18 +49,60 @@ class ScanOrchestrator:
             scan = await self.codeql.run_full_scan(payload)
             yield ProgressEvent.completed(step, f"SARIF: {scan.sarif_path.name}")
 
-            # 2. Разбор SARIF в TaintPath
+
+            # 1.1 Объядинение SARIF и исходников 
             yield ProgressEvent.active(step, "Resolving SARIF")
             paths = await self._build_taint_paths(scan)
             yield ProgressEvent.completed(step, f"Total of paths: {len(paths)}")
 
-            # 3. Детектор (Salieri)
-            # step = Step.SALIERI
-            # yield ProgressEvent.active(step, f"Analyzing {len(paths)} paths")
-            # verdicts = await self._detect(paths)
 
-            # 4. Отчет (Amadeus)
+            # 3. Детектор (Salieri)
+            step = Step.SALIERI
+
+            selected = paths[:self.max_alerts]
+            total = len(selected)
+            findings: list[Finding] = []
+            logger.info(f"[INFO | Orchestrator] Detector: {self.detector.model}, alerts: {total}")
             
+            for i, path in enumerate(selected, 1):
+                yield ProgressEvent.active(step, f"Alert {i} of {total}", current=i, total=total)
+                try:
+                    result = await self.detector.detect(render_alert(path))
+                except Exception:
+                    logger.exception("[ERROR | Orchestrator] detector failed on {}", path.finding_id)
+                    continue
+                findings.append(Finding(path=path, detector=result))
+
+            if selected and not findings:
+                raise RuntimeError("Detector failed on every alert, check Ollama and the detector model")
+
+            save_findings(scan.scan_id, findings)      # вердикты сохранены, даже если Advisor упадёт
+            yield ProgressEvent.completed(step, f"Checked {len(findings)} of {total}")
+
+
+            # 4. Советы (Amadeus): ложные срабатывания пропускаем, UNKNOWN оставляем
+            step = Step.AMADEUS
+
+            # suspicious содержит те же объекты, что и findings: совет попадает в общий список
+            suspicious = [f for f in findings if f.detector.verdict != Verdict.FALSE_POSITIVE]
+            total = len(suspicious)
+            logger.info(f"[INFO | Orchestrator] Advisor: {self.advisor.model}, alerts: {total}")
+
+            for i, finding in enumerate(suspicious, 1):
+                yield ProgressEvent.active(step, f"Advice {i} of {total}", current=i, total=total)
+                try:
+                    finding.advice = await self.advisor.advise(render_alert(finding.path), finding.detector,
+                                                                    alert_id=finding.path.finding_id)
+                except Exception:
+                    logger.exception("[ERROR | Orchestrator] advisor failed on {}", finding.path.finding_id)
+
+            advised = sum(f.advice is not None for f in suspicious)
+            if suspicious and not advised:
+                raise RuntimeError("Advisor failed on every alert, check Ollama and the advisor model")
+
+            save_findings(scan.scan_id, findings)      # теперь с советами
+            yield ProgressEvent.completed(step, f"Advice ready: {advised} of {total}", scan_id=str(scan.scan_id))
+
 
         except Exception as e:
             logger.exception("[ERROR | orchestrator] scan failed at step={}", step)
@@ -50,6 +111,18 @@ class ScanOrchestrator:
 
     async def _build_taint_paths(self, scan: CodeQlScanResult) -> list[TaintPath]:
         parser = SarifParser(source_dir=scan.source_dir,
-                             context_lines=INITIAL_CONTEXT_LINES,
-                             max_flows_per_result=MAX_FLOWS_PER_RESULT)
+                             context_lines=self.initial_context_lines,
+                             max_flows_per_result=self.max_flow_per_result)
         return await asyncio.to_thread(parser.parse, scan.sarif_path)
+
+
+    @classmethod
+    def create(cls) -> "ScanOrchestrator":
+        profile = SettingsService().get_active_profile()      
+        client = OllamaClient(host=settings.ollama_url)      
+        
+        return cls(
+            codeql=CodeQlScanService(),
+            detector=Detector(client, profile.detector_model),
+            advisor=Advisor(client, profile.advisor_model),
+        )

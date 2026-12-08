@@ -1,0 +1,44 @@
+/* Шестерёнка и окно настроек; цвета берутся из переменных index.css */
+.gear {
+    position: fixed;
+    top: 16px;
+    right: 16px;
+    margin: 0;
+    padding: 8px 12px;
+    font-size: 20px;
+    line-height: 1;
+}
+
+#settings-dialog {
+    box-sizing: border-box;
+    width: min(440px, 92vw);
+    padding: 24px;
+    background: var(--panel-bg);
+    color: var(--text-main);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+}
+
+#settings-dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
+
+#settings-dialog h2 { margin: 0 0 8px; color: #ffffff; font-size: 1.1rem; font-weight: 500; }
+#settings-dialog label { display: block; margin: 12px 0 4px; }
+
+#settings-dialog select {
+    width: 100%;
+    padding: 8px 10px;
+    background: var(--bg-color);
+    color: var(--text-main);
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    font-family: inherit;
+}
+
+#settings-dialog select:focus { outline: none; border-color: var(--focus-ring); }
+
+#settings-msg { min-height: 1.4em; margin: 12px 0 0; color: #d9a21b; font-size: 0.9rem; overflow-wrap: anywhere; }
+.settings-hint { margin: 4px 0 12px; color: var(--text-muted); font-size: 0.8rem; }
+
+#settings-dialog .actions { display: flex; justify-content: flex-end; gap: 8px; }
+#settings-dialog button { margin-top: 0; }
+#settings-dialog button:disabled { opacity: 0.5; cursor: default; }
