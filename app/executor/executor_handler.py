@@ -7,7 +7,7 @@ from loguru import logger
 
 
 def get_codeql_executor() -> CodeQlExecutor:
-    logger.info(f"DEBUG: settings.codeql_execution_mode = >{settings.codeql_execution_mode}<")
+    logger.debug("[DEBUG | ExecutorHandler] codeql_execution_mode={}", settings.codeql_execution_mode)
 
     if settings.codeql_execution_mode == "docker":
         return DockerCodeQlExecutor(

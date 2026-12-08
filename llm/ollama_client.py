@@ -70,14 +70,14 @@ if __name__ == "__main__":
               "content": question
             }],
             max_tokens=3, logprobs=True)
-        print("text:", repr(r.text))
-        print("metrics:", r.metrics)
-        print("top_logprobs:", r.top_logprobs[:5])
+        logger.info("text: {!r}", r.text)
+        logger.info("metrics: {}", r.metrics)
+        logger.info("top_logprobs: {}", r.top_logprobs[:5])
 
     async def _list_test():
         models = await OllamaClient().list_models()
         for m in models:
-            print(m)
+            logger.info("model: {}", m)
 
     asyncio.run(_list_test())
     #asyncio.run(_chat_test())

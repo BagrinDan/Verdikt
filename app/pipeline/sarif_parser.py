@@ -231,12 +231,11 @@ if __name__ == "__main__":
     parser = SarifParser(Path(args.source_dir))
     result = parser.parse(Path(args.sarif))
 
-    print(f"\nstats: {parser.stats}\n")
+    logger.info("stats: {}", parser.stats)
     for tp in result[: args.show]:
-        print(f"{tp.finding_id} | {tp.cwe_tags} | severity={tp.severity} | nodes={tp.path_length}")
-        print(f"  SOURCE {tp.source.file_path}:{tp.source.start_line}")
-        print("    " + tp.source.code.strip().replace("\n", "\n    ")[:300])
-        print(f"  SINK   {tp.sink.file_path}:{tp.sink.start_line}")
-        print("    " + tp.sink.code.strip().replace("\n", "\n    ")[:300])
-        print("-" * 60)
-
+        logger.info(
+            "{} | {} | severity={} | nodes={}",
+            tp.finding_id, tp.cwe_tags, tp.severity, tp.path_length,
+        )
+        logger.info("SOURCE {}:{}\n{}", tp.source.file_path, tp.source.start_line, tp.source.code.strip()[:300])
+        logger.info("SINK   {}:{}\n{}", tp.sink.file_path, tp.sink.start_line, tp.sink.code.strip()[:300])
