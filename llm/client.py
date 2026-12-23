@@ -11,3 +11,9 @@ class LlmClient(ABC):
                    max_tokens: int,
                    logprobs: bool = False) -> LlmReply:
         ...
+
+    @abstractmethod
+    async def embed(self,
+                    model: str,
+                    texts: list[str]) -> list[list[float]]:
+        ...

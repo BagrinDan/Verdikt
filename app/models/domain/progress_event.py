@@ -12,6 +12,7 @@ class ProgressEvent(BaseModel):
     message: str = ""
     current: Optional[int] = None
     total: Optional[int] = None
+    rag: Optional[bool] = None      # только у шага Advisor: был ли подключён RAG (None = не относится к шагу)
 
     @classmethod
     def active(cls, step: Step, message: str = "", **kw):

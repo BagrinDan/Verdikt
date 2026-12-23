@@ -48,6 +48,36 @@
     white-space: nowrap;
 }
 
+/* Пометка RAG on/off под шагом Advisor */
+.step-rag {
+    margin-top: 6px;
+    padding: 1px 8px;
+    border-radius: 10px;
+    font-size: 11px;
+    border: 1px solid #555;
+    color: #888;
+}
+
+.step-rag.ready {
+    color: #3fd32f;
+    border-color: #2e7d32;
+}
+
+.step-rag.off {
+    color: #888;
+    border-color: #555;
+}
+
+.step-rag.unavailable {
+    color: #d3a02f;
+    border-color: #7d5c2e;
+}
+
+/* hidden не должен перебиваться display из других правил */
+.step-rag[hidden] {
+    display: none;
+}
+
 /* --- States --- */
 
 

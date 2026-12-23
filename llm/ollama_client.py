@@ -41,6 +41,16 @@ class OllamaClient(LlmClient):
             top_logprobs=[(t.token, t.logprob) for t in request.logprobs[0].top_logprobs] if logprobs and request.logprobs else [],
         )
 
+    # Векторы для RAG: один вызов на батч текстов, порядок ответа = порядок texts
+    async def embed(self, model, texts) -> list[list[float]]:
+        response = await self.client.embed(
+            model=model,
+            input=texts,
+            truncate=True,          # текст длиннее контекста модели обрезается, а не падает
+            keep_alive="30m",
+        )
+        return [list(v) for v in response.embeddings]
+
     async def list_models(self) -> list[dict]:
         response = await self.client.list()
         all_models = []

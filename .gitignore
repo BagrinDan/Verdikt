@@ -241,3 +241,10 @@ benchmark/
 a.txt/
 .env.remote
 llm_test/
+
+# RAG: сырые скачанные данные (лицензии источников, воспроизводятся скриптом)
+rag/data/
+rag/db_data/
+
+experiments/
+a.txt

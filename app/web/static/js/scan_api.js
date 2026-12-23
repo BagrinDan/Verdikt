@@ -43,6 +43,34 @@ function markStepWorking(stepName) {
     }
 }
 
+// Метка RAG под шагом Advisor. Классы: ready / off / unavailable
+function setRagBadge(label, state, detail = '') {
+    const badge = document.getElementById('rag-badge');
+    if (!badge) return;
+    badge.textContent = label;
+    badge.title = detail;
+    badge.classList.remove('ready', 'off', 'unavailable');
+    badge.classList.add(state);
+}
+
+// До скана: состояние из GET /rag/status (выключен, недоступен или готов)
+async function loadRagStatus() {
+    try {
+        const response = await fetch('/rag/status');
+        const { state, detail } = await response.json();
+        const label = { ready: 'RAG: on', off: 'RAG: off', unavailable: 'RAG: unavailable' }[state] || 'RAG: ?';
+        setRagBadge(label, state in { ready: 1, off: 1, unavailable: 1 } ? state : 'unavailable', detail);
+    } catch {
+        setRagBadge('RAG: unknown', 'unavailable', 'status request failed');
+    }
+}
+
+// Во время скана: сервер присылает rag в событиях шага Advisor (проверка уже прошла)
+function showRagBadge(enabled) {
+    setRagBadge(enabled ? 'RAG: on' : 'RAG: off', enabled ? 'ready' : 'unavailable',
+                enabled ? '' : 'RAG check failed during the scan, advice was built without reference material');
+}
+
 function markStepError(stepName) {
     const stepEl = document.querySelector(`.step[data-step="${stepName}"]`);
     if (stepEl) {
@@ -60,6 +88,7 @@ function markStepCompleted(stepName) {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+    loadRagStatus();
     const analyzeForm = document.getElementById('analyzeForm');
     if (!analyzeForm) return;
 
@@ -83,7 +112,8 @@ document.addEventListener('DOMContentLoaded', () => {
         document.querySelectorAll('.step').forEach(el => {
             el.classList.remove('completed', 'active');
         });
-        
+        loadRagStatus();
+
         try {
             // Собираем тело реквеста
             const payload = {
@@ -140,6 +170,10 @@ document.addEventListener('DOMContentLoaded', () => {
                             } else if (data.status === "completed") {
                                 markStepCompleted(data.step);
                             } 
+                        }
+
+                        if (typeof data.rag === "boolean") {
+                            showRagBadge(data.rag);
                         }
 
                         if (data.message) {
