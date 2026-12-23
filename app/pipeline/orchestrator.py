@@ -62,61 +62,86 @@ class ScanOrchestrator:
             # 2. Детектор (Salieri)
             # ---------------------
             step = Step.SALIERI
-
-            selected = paths[:10]
-            total = len(selected)
-            findings: list[Finding] = []
-            logger.info(f"[INFO | Orchestrator] Detector: {self.detector.model}, alerts: {total}")
             
-            for i, path in enumerate(selected, 1):
-                yield ProgressEvent.active(step, f"Alert {i} of {total}", current=i, total=total)
-                try:
-                    result = await self.detector.detect(render_alert(path))
-                except Exception:
-                    logger.exception("[ERROR | Orchestrator] detector failed on {}", path.finding_id)
-                    continue
-                findings.append(Finding(path=path, detector=result))
+            findings: list[Finding] = []
 
-            if selected and not findings:
-                raise RuntimeError("Detector failed on every alert, check Ollama and the detector model")
-
-            save_findings(scan.scan_id, findings)      # вердикты сохранены, даже если Advisor упадёт
-            yield ProgressEvent.completed(step, f"Checked {len(findings)} of {total}")
+            async for event in self._run_salieri(scan, paths, findings):
+                yield event
 
             # ----------------------------------------------------------------------
             # 3. Советы (Amadeus): ложные срабатывания пропускаем, UNKNOWN оставляем
             # ----------------------------------------------------------------------
             step = Step.AMADEUS
-
-            suspicious = [f for f in findings if f.detector.verdict != Verdict.FALSE_POSITIVE]
-            total = len(suspicious)
-
-            rag_on = await self.rag.is_ready()
-            logger.info(f"[INFO | Orchestrator] Advisor: {self.advisor.model}, alerts: {total}, "
-                        f"RAG: {'on' if rag_on else 'off'}")
-
-            for i, finding in enumerate(suspicious, 1):
-                yield ProgressEvent.active(step, f"Advice {i} of {total}", current=i, total=total,
-                                           rag=rag_on)
-                try:
-                    material = await self.rag.material(finding.path) if rag_on else ""
-                    finding.advice = await self.advisor.advise(render_alert(finding.path), finding.detector,
-                                                                    material=material,
-                                                                    alert_id=finding.path.finding_id)
-                except Exception:
-                    logger.exception("[ERROR | Orchestrator] advisor failed on {}", finding.path.finding_id)
-
-            advised = sum(f.advice is not None for f in suspicious)
-            if suspicious and not advised:
-                raise RuntimeError("Advisor failed on every alert, check Ollama and the advisor model")
-
-            save_findings(scan.scan_id, findings)      
-            yield ProgressEvent.completed(step, f"Advice ready: {advised} of {total}", scan_id=str(scan.scan_id))
-
+            
+            async for event in self._run_amadeus(scan, findings):
+                yield event
 
         except Exception as e:
             logger.exception("[ERROR | orchestrator] scan failed at step={}", step)
             yield ProgressEvent.error(step, str(e))
+
+
+    async def _run_salieri(self, scan: CodeQlScanResult, paths: list[TaintPath],
+                           findings: list[Finding]) -> AsyncIterator[ProgressEvent]:
+        step = Step.SALIERI
+        selected = paths[:10]
+        total = len(selected)
+        logger.info(f"[INFO | Orchestrator] Detector: {self.detector.model}, alerts: {total}")
+
+        for i, path in enumerate(selected, 1):
+            yield ProgressEvent.active(step, f"Alert {i} of {total}", current=i, total=total)
+            finding = await self._detect(path)
+            if finding:
+                findings.append(finding)
+
+        if selected and not findings:
+            raise RuntimeError("Detector failed on every alert, check Ollama and the detector model")
+
+        save_findings(scan.scan_id, findings)      # вердикты сохранены, даже если Advisor упадёт
+        yield ProgressEvent.completed(step, f"Checked {len(findings)} of {total}")
+
+
+    async def _run_amadeus(self, scan: CodeQlScanResult,
+                           findings: list[Finding]) -> AsyncIterator[ProgressEvent]:
+        step = Step.AMADEUS
+        suspicious = [f for f in findings if f.detector.verdict != Verdict.FALSE_POSITIVE]
+        total = len(suspicious)
+
+        rag_on = await self.rag.is_ready()
+        logger.info(f"[INFO | Orchestrator] Advisor: {self.advisor.model}, alerts: {total}, "
+                    f"RAG: {'on' if rag_on else 'off'}")
+
+        for i, finding in enumerate(suspicious, 1):
+            yield ProgressEvent.active(step, f"Advice {i} of {total}", current=i, total=total, rag=rag_on)
+            await self._advise(finding, rag_on)
+
+        advised = sum(f.advice is not None for f in suspicious)
+        if suspicious and not advised:
+            raise RuntimeError("Advisor failed on every alert, check Ollama and the advisor model")
+
+        save_findings(scan.scan_id, findings)
+        yield ProgressEvent.completed(step, f"Advice ready: {advised} of {total}", scan_id=str(scan.scan_id))
+
+
+    # Один алерт -> Finding с вердиктом детектора; при сбое None, остальные алерты идут дальше
+    async def _detect(self, path: TaintPath) -> Finding | None:
+        try:
+            result = await self.detector.detect(render_alert(path))
+        except Exception:
+            logger.exception("[ERROR | Orchestrator] detector failed on {}", path.finding_id)
+            return None
+        return Finding(path=path, detector=result)
+
+
+    # Совет для одного Finding (с материалом RAG, если он включён); при сбое advice остаётся None
+    async def _advise(self, finding: Finding, rag_on: bool) -> None:
+        try:
+            material = await self.rag.material(finding.path) if rag_on else ""
+            finding.advice = await self.advisor.advise(render_alert(finding.path), finding.detector,
+                                                       material=material,
+                                                       alert_id=finding.path.finding_id)
+        except Exception:
+            logger.exception("[ERROR | Orchestrator] advisor failed on {}", finding.path.finding_id)
 
 
     async def _build_taint_paths(self, scan: CodeQlScanResult) -> list[TaintPath]:
