@@ -2,7 +2,7 @@ from app.helper.render_alert import render_alert
 from llm.models.verdict import Verdict
 from app.models.domain.finding import Finding
 from llm.models.llm_metrics import LlmMetrics
-from app.models.responses.findings import FindingRow, FindingDetail, ComponentStats
+from app.models.responses.findings import FindingRow, FindingDetail, ComponentStats, ChunkView
 
 
 def to_row(finding: Finding) -> FindingRow:
@@ -30,6 +30,7 @@ def to_detail(finding: Finding) -> FindingDetail:
             detector=_metrics_text(finding.detector.metrics),
             advisor=_metrics_text(advice.metrics) if advice else "",
         ),
+        chunks=[ChunkView(**c.model_dump()) for c in finding.chunks],
     )
 
 

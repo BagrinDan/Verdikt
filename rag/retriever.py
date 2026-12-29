@@ -1,96 +1,66 @@
-import json
 import re
-from dataclasses import dataclass
 from difflib import SequenceMatcher
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
 
 import numpy as np
-from loguru import logger
 
 from llm.client import LlmClient
 from rag.chunk import Chunk
-from rag.chunking import Chunking, DB_DATA
+from rag.helper.language_of import language_of
+from rag.helper.priority import priority
+from rag.knowledge_base import KnowledgeBase, CWE_RE
+from rag.models.hit import Hit
+from rag.models.material import Material
 
 
-QUERY_PREFIX = "search_query: "        
-CWE_RE = re.compile(r"CWE-0*(\d+)")
-
-LANGUAGES = {
-    "py": "python",          
-    "java": "java"
-}
-
-OWN_QHELP_MIN_RATIO = 0.4       
-
-
-def language_of(rule_id: str) -> str | None:
-    return LANGUAGES.get(rule_id.split("/", 1)[0])
-
-
-def _priority(c: Chunk) -> int:
-    if c.title == "Recommendation":
-        return 0
-    if c.title.startswith("Mitigation"):
-        return 1
-    if c.title == "Overview":
-        return 2
-    return 3                                        # Description и всё остальное
-
-
-@dataclass(frozen=True)
-class Hit:
-    chunk: Chunk
-    score: float        # косинусное сходство, от -1 до 1
-
+# Core RAG.
+# Retriver finds info by CWE_ID and semantic.
+# After that it's puting his result into DTO for AdvisorLLM 
 
 
 class Retriever:
-    def __init__(
-            self,
-            client: LlmClient,
-            db_dir: Path = DB_DATA,
-            k: int = 3,
-            max_chars: int = 3000       
-    ):
+    # Search query for embedded model: nomic-embed-text TODO
+    QUERY_PREFIX = "search_query: "
+
+    OWN_QHELP_MIN_RATIO = 0.4
+
+    def __init__(self, client: LlmClient, kb: KnowledgeBase, k: int = 3, max_chars: int = 3000):
         self.client = client
-        self.k = k
-        self.max_chars = max_chars
-
-        meta = json.loads((db_dir / "kb_meta.json").read_text(encoding="utf-8"))
-        self.model = meta["embed_model"]
-        self.chunks = Chunking.load_chunks(db_dir / "kb_chunks.json")
-        self.matrix = np.load(db_dir / "kb_vectors.npy")
-
-        # Строка i матрицы = чанк i; если не совпадает, база собрана неправильно
-        if self.matrix.shape[0] != len(self.chunks):
-            raise ValueError(f"DB is broken: {self.matrix.shape[0]} vectors, {len(self.chunks)} chunks")
-
-        # CWE-89 -> "Improper Neutralization of ... SQL Command" (берём из самих чанков)
-        self.cwe_names = {
-            c.doc_id: c.text.split("\n", 1)[1].split(". ", 1)[0]
-            for c in self.chunks
-            if c.source == "cwe" and c.title == "Description" and "\n" in c.text
-        }
-
-        self.sources = np.array([c.source for c in self.chunks])        # источник каждого чанка, для фильтра в search
-
-        # Индекс по номеру CWE: "CWE-89" -> чанки CWE и qhelp CodeQL (в пути qhelp номер вида CWE-079)
-        self.by_cwe: dict[str, list[Chunk]] = {}
-        for c in self.chunks:
-            if c.source not in ("cwe", "codeql"):
-                continue
-            m = CWE_RE.search(c.doc_id)
-            if m:
-                self.by_cwe.setdefault(f"CWE-{int(m.group(1))}", []).append(c)
-
-        logger.info(f"[INFO | Retriever] loaded {len(self.chunks)} chunks, model {self.model}")
+        self.kb = kb
+        self.k = k                      # k = top results
+        self.max_chars = max_chars      # Info cap 
 
 
-    # Текст запроса из алерта: правило + названия CWE + сообщение CodeQL.
-    # Код в запрос не кладём: он размывает смысл
+    # Main method
+    async def search(self, query: str, k: int | None = None, source: str | None = None) -> list[Hit]:
+        k = k or self.k
+        vector = (await self.client.embed(self.kb.model, [self.QUERY_PREFIX + query]))[0]
+
+        q = np.array(vector, dtype=np.float32)
+        q /= np.linalg.norm(q) or 1.0
+
+        scores = self.kb.matrix @ q                   
+        if source:
+            scores = np.where(self.kb.sources == source, scores, -np.inf)      
+        top = np.argsort(-scores)[:k]               
+
+        return [Hit(self.kb.chunks[i], float(scores[i])) for i in top]
+
+
+    # Building query into one sentence to use it in RAG search
+    # Example:
+    #
+    # AFTER:
+    #    rule_id  = "py/sql-injection"
+    #    cwe_tags = ["CWE-89"]
+    #    message  = "This SQL query depends on a [user-provided value](1)."
+    #
+    # BEFORE:
+    # sql injection. CWE-89: Improper Neutralization of Special Elements used in an SQL Command. This SQL query depends on a user-provided value.
+    
     def build_query(self, rule_id: str, cwe_tags: list[str], message: str = "") -> str:
         rule = rule_id.split("/", 1)[-1].replace("-", " ")                 # py/sql-injection -> sql injection
-        cwes = [f"{tag}: {self.cwe_names.get(tag, '')}".rstrip(": ") for tag in cwe_tags]
+        cwes = [f"{tag}: {self.kb.cwe_names.get(tag, '')}".rstrip(": ") for tag in cwe_tags]
         message = re.sub(r"\[([^\]]*)\]\(\d+\)", r"\1", message)           # [user-provided value](1) -> user-provided value
 
         return ". ".join(part for part in [rule, *cwes, message] if part)
@@ -112,11 +82,11 @@ class Retriever:
 
         for tag in cwe_tags:
             m = CWE_RE.search(tag)                  # "CWE-089" -> CWE-89
-            chunks = self.by_cwe.get(f"CWE-{int(m.group(1))}") if m else None
+            chunks = self.kb.by_cwe.get(f"CWE-{int(m.group(1))}") if m else None
             if not chunks:
                 continue
 
-            for c in sorted(chunks, key=_priority):
+            for c in sorted(chunks, key=priority):
                 # qhelp другого языка отбрасываем; если язык неизвестен - оставляем всё
                 if c.source == "codeql" and language and not c.doc_id.startswith(f"{language}/"):
                     continue
@@ -140,7 +110,7 @@ class Retriever:
     def _own_qhelp(rule_id: str, qhelps: list[Chunk]) -> Chunk | None:
         tail = re.sub(r"[^a-z0-9]", "", rule_id.split("/", 1)[-1].lower())
 
-        best, best_ratio = None, OWN_QHELP_MIN_RATIO
+        best, best_ratio = None, Retriever.OWN_QHELP_MIN_RATIO
         for c in qhelps:
             stem = re.sub(r"[^a-z0-9]", "", PurePosixPath(c.doc_id).stem.lower())
             ratio = SequenceMatcher(None, tail, stem).ratio()
@@ -149,37 +119,25 @@ class Retriever:
         return best
 
 
-    async def search(self, query: str, k: int | None = None, source: str | None = None) -> list[Hit]:
-        k = k or self.k
-        vector = (await self.client.embed(self.model, [QUERY_PREFIX + query]))[0]
-
-        q = np.array(vector, dtype=np.float32)
-        q /= np.linalg.norm(q) or 1.0
-
-        scores = self.matrix @ q                    # косинус: матрица уже нормализована
-        if source:
-            scores = np.where(self.sources == source, scores, -np.inf)      # чужие источники выбрасываем
-        top = np.argsort(-scores)[:k]               # индексы k самых похожих
-
-        return [Hit(self.chunks[i], float(scores[i])) for i in top]
 
 
     @property
     def info(self) -> str:
-        return f"{len(self.chunks)} chunks, {self.model}"
+        return f"{len(self.kb.chunks)} chunks, {self.kb.model}"
 
 
     # Проверка, что поиск по смыслу реально работает: Ollama отвечает, модель эмбеддингов есть
     # и размерность вектора совпадает с базой (другая модель дала бы мусорный поиск без ошибок)
     async def check(self) -> None:
-        vector = (await self.client.embed(self.model, [QUERY_PREFIX + "ping"]))[0]
-        if len(vector) != self.matrix.shape[1]:
-            raise ValueError(f"embedding size {len(vector)} does not match DB size {self.matrix.shape[1]}")
+        vector = (await self.client.embed(self.kb.model, [self.QUERY_PREFIX + "ping"]))[0]
+        if len(vector) != self.kb.matrix.shape[1]:
+            raise ValueError(f"embedding size {len(vector)} does not match DB size {self.kb.matrix.shape[1]}")
 
 
     # Найденные чанки -> строка material для Advisor, с пометкой источника
-    def format_material(self, hits: list[Hit]) -> str:
+    def format_material(self, hits: list[Hit]) -> Material:
         parts = []
+        chunks = []
         used = 0
 
         for n, hit in enumerate(hits, 1):
@@ -187,9 +145,10 @@ class Retriever:
             if used + len(block) > self.max_chars:
                 break
             parts.append(block)
+            chunks.append(hit.chunk)        # только то, что влезло в промпт
             used += len(block)
 
-        return "\n\n".join(parts)
+        return Material("\n\n".join(parts), chunks)
 
 
     # Гибрид: чанки по CWE-ID (CWE и CodeQL, точно) + k_owasp чанков OWASP по смыслу.
@@ -201,7 +160,7 @@ class Retriever:
             message: str = "",
             k_owasp: int = 2,
             limit: int = 4
-    ) -> str:
+    ) -> Material:
         hits = self.by_ids(rule_id, cwe_tags, language_of(rule_id), limit)
 
         query = self.build_query(rule_id, cwe_tags, message)
@@ -210,5 +169,5 @@ class Retriever:
         return self.format_material(hits)
 
 
-    async def retrieve(self, query: str, k: int | None = None) -> str:
+    async def retrieve(self, query: str, k: int | None = None) -> Material:
         return self.format_material(await self.search(query, k))

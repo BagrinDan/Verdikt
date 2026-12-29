@@ -1,5 +1,6 @@
 const LABEL = { high: "high confidence", medium: "medium confidence", low: "low confidence" };
 const ICON = { real: "✖", unknown: "?", false_positive: "✔" };
+const SOURCE = { codeql: "CodeQL", cwe: "CWE", owasp: "OWASP" };
 const STATUS = { real: "real", unknown: "undetermined", false_positive: "false positive" };
 const $ = id => document.getElementById(id);
 
@@ -23,6 +24,19 @@ function rowOf(f) {
              el("span", "status", STATUS[f.verdict]));
     if (f.verdict === "false_positive") r.append(el("div", "reason", f.why || ""));
     r.onclick = () => openDrawer(f.id);
+    return r;
+}
+
+// Чанк, который получил Advisor. Номер совпадает с [n] в его промпте
+function refOf(c, i) {
+    const doc = c.doc_id.split("/").pop().replaceAll("_", " ");
+    const prefix = `${c.doc_id} / ${c.title}\n`;         // эта строка повторяет заголовок
+    const text = c.text.startsWith(prefix) ? c.text.slice(prefix.length) : c.text;
+
+    const r = el("div", "ref"), title = el("div", "ref-title");
+    title.append(el("span", "conf", SOURCE[c.source] || c.source), `[${i + 1}] ${doc} · ${c.title}`);
+    title.title = c.doc_id;
+    r.append(title, el("pre", "", text));
     return r;
 }
 
@@ -58,6 +72,10 @@ async function openDrawer(id) {
     $("d-cwe").textContent = f.cwe || "";
     $("d-why").textContent = f.why || "";
     $("d-advice").textContent = f.advice || "";
+    const chunks = f.chunks || [];
+    $("d-refs-title").textContent = `References (${chunks.length})`;
+    $("d-refs").replaceChildren(...chunks.map(refOf));
+    $("d-refs").closest("details").hidden = !chunks.length;      // RAG не работал или старый скан
     $("d-code").textContent = f.code || "";
     $("d-salieri").textContent = f.stats.detector || "";
     $("d-amadeus").textContent = f.stats.advisor || "";

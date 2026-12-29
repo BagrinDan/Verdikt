@@ -136,7 +136,7 @@ class ScanOrchestrator:
     # Совет для одного Finding (с материалом RAG, если он включён); при сбое advice остаётся None
     async def _advise(self, finding: Finding, rag_on: bool) -> None:
         try:
-            material = await self.rag.material(finding.path) if rag_on else ""
+            material, finding.chunks = await self.rag.material(finding.path) if rag_on else ("", [])
             finding.advice = await self.advisor.advise(render_alert(finding.path), finding.detector,
                                                        material=material,
                                                        alert_id=finding.path.finding_id)

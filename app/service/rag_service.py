@@ -3,9 +3,11 @@ from functools import lru_cache
 from loguru import logger
 
 from app.config.settings import settings
+from app.models.domain.rag_chunk import RagChunk
 from app.models.domain.taint_path import TaintPath
 from app.service.interface.material_provider import MaterialProvider
 from llm.ollama_client import OllamaClient
+from rag.knowledge_base import KnowledgeBase
 from rag.retriever import Retriever
 
 
@@ -17,7 +19,7 @@ USE_RAG = True
 # Если базы нет, исключение не кэшируется и следующая попытка загрузит её снова
 @lru_cache(maxsize=1)
 def _load_retriever() -> Retriever:
-    return Retriever(OllamaClient(host=settings.ollama_url))
+    return Retriever(OllamaClient(host=settings.ollama_url), KnowledgeBase.load())
 
 
 # Всё, что оркестратор и интерфейс знают про RAG: включён ли, работает ли, материал для алерта.
@@ -56,9 +58,14 @@ class RagService:
 
 
     # Материал для алерта. Сбой поиска не должен ронять совет: без материала Advisor работает как раньше
-    async def material(self, path: TaintPath) -> str:
+    # Возвращает текст для промпта и чанки, которые в него вошли
+    async def material(self, path: TaintPath) -> tuple[str, list[RagChunk]]:
         try:
-            return await self._get_retriever().retrieve_hybrid(path.rule_id, path.cwe_tags, path.full_message)
+            found = await self._get_retriever().retrieve_hybrid(path.rule_id, path.cwe_tags, path.full_message)
         except Exception:
             logger.exception("[ERROR | Rag] retrieval failed on {}", path.finding_id)
-            return ""
+            return "", []
+
+        # Граница с модулем rag: дальше в app идёт своя модель, а не rag.Chunk
+        chunks = [RagChunk(source=c.source, doc_id=c.doc_id, title=c.title, text=c.text) for c in found.chunks]
+        return found.text, chunks

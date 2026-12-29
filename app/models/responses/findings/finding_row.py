@@ -11,4 +11,4 @@ class FindingRow(BaseModel):
     confidence: Literal["high", "medium", "low"] | None = None
     rule: str
     file: str
-    why: str = ""            # объяснение детектора; в списке его показываем у ложных срабатываний
+    why: str = ""            
