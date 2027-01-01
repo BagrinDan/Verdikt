@@ -160,5 +160,5 @@ class ScanOrchestrator:
             codeql=CodeQlScanService(),
             detector=Detector(client, profile.detector_model),
             advisor=Advisor(client, profile.advisor_model),
-            rag=RagService(),
+            rag=RagService(enabled=profile.use_rag),
         )

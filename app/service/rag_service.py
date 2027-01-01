@@ -11,8 +11,6 @@ from rag.knowledge_base import KnowledgeBase
 from rag.retriever import Retriever
 
 
-# Переключатель RAG: False - Advisor работает без справочного материала
-USE_RAG = True
 
 
 # База знаний (28 МБ векторов) грузится один раз на процесс, а не на каждый запрос.
@@ -25,7 +23,7 @@ def _load_retriever() -> Retriever:
 # Всё, что оркестратор и интерфейс знают про RAG: включён ли, работает ли, материал для алерта.
 # retriever можно подставить снаружи (в тестах), по умолчанию грузится база из rag/db_data
 class RagService:
-    def __init__(self, enabled: bool = USE_RAG, retriever: MaterialProvider | None = None):
+    def __init__(self, enabled: bool = True, retriever: MaterialProvider | None = None):
         self.enabled = enabled
         self._retriever = retriever
 
@@ -34,10 +32,10 @@ class RagService:
         return self._retriever if self._retriever is not None else _load_retriever()
 
 
-    # Состояние для интерфейса: off (выключен в коде), unavailable (база или модель эмбеддингов не работает), ready
+    # Состояние для интерфейса: off (выключен в настройках), unavailable (база или модель эмбеддингов не работает), ready
     async def status(self) -> dict:
         if not self.enabled:
-            return {"state": "off", "detail": "disabled in code (USE_RAG=False)"}
+            return {"state": "off", "detail": "disabled in settings"}
         try:
             retriever = self._get_retriever()
         except Exception as e:

@@ -16,7 +16,7 @@ router = APIRouter(prefix="/static_analyze", tags=["analyze_via_codeql"])
 @router.post("/scaning")
 async def start_scan(payload: ScanRequest,
                      orchestrator: ScanOrchestrator = Depends(ScanOrchestrator.create)):   
-    # Неверный бранч -> исключение до начала потока -> обработчик в main.py отдаёт 404
+
     payload.branch = await resolve_branch(payload.repo_url, payload.branch)
 
     async def stream():

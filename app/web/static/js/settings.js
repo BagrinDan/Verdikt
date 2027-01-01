@@ -6,6 +6,7 @@
     const presetSelect = document.getElementById("set-preset");
     const detectorSelect = document.getElementById("set-detector");
     const advisorSelect = document.getElementById("set-advisor");
+    const ragCheckbox = document.getElementById("set-rag");
 
     function fillSelect(select, names, current) {
         select.textContent = "";
@@ -33,6 +34,7 @@
             const profile = await profileRes.json();
 
             presetSelect.value = profile.preset;
+            ragCheckbox.checked = profile.use_rag;
             fillSelect(detectorSelect, names, profile.detector_model);
             fillSelect(advisorSelect, names, profile.advisor_model);
 
@@ -49,6 +51,7 @@
             preset: presetSelect.value,
             detector_model: detectorSelect.value,
             advisor_model: advisorSelect.value,
+            use_rag: ragCheckbox.checked,
         };
         saveButton.disabled = true;
         try {
@@ -59,6 +62,7 @@
             });
             if (res.ok) {
                 dlg.close();
+                window.loadRagStatus?.();       // метка RAG есть только на странице Scan
                 return;
             }
             const error = await res.json().catch(() => ({}));

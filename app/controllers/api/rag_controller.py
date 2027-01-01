@@ -1,12 +1,13 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
 from app.service.rag_service import RagService
+from app.service.settings_service import SettingsService, get_settings_service
 
 
 router = APIRouter(prefix="/rag", tags=["rag"])
 
 
-# Состояние RAG для индикатора на странице: {"state": "ready" | "off" | "unavailable", "detail": "..."}
 @router.get("/status")
-async def status():
-    return await RagService().status()
+async def status(service: SettingsService = Depends(get_settings_service)):
+    profile = service.get_active_profile()
+    return await RagService(enabled=profile.use_rag).status()

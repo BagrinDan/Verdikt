@@ -67,6 +67,8 @@ async function loadRagStatus() {
 
 // Во время скана: сервер присылает rag в событиях шага Advisor (проверка уже прошла)
 function showRagBadge(enabled) {
+    // выключен в настройках: это не сбой, метка уже верная
+    if (!enabled && document.getElementById('rag-badge')?.classList.contains('off')) return;
     setRagBadge(enabled ? 'RAG: on' : 'RAG: off', enabled ? 'ready' : 'unavailable',
                 enabled ? '' : 'RAG check failed during the scan, advice was built without reference material');
 }
