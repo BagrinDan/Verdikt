@@ -32,14 +32,25 @@ class RagService:
         return self._retriever if self._retriever is not None else _load_retriever()
 
 
+    # Годна ли база, даже если RAG выключен: None, если годна, иначе причина. Ollama здесь не нужна
+    def base_error(self) -> str | None:
+        try:
+            self._get_retriever()
+            return None
+        except Exception as e:
+            return str(e) or type(e).__name__
+
+
     # Состояние для интерфейса: off (выключен в настройках), unavailable (база или модель эмбеддингов не работает), ready
     async def status(self) -> dict:
         if not self.enabled:
             return {"state": "off", "detail": "disabled in settings"}
-        try:
-            retriever = self._get_retriever()
-        except Exception as e:
-            return {"state": "unavailable", "detail": f"knowledge base not loaded: {e}"}
+
+        error = self.base_error()
+        if error:
+            return {"state": "unavailable", "detail": f"knowledge base not loaded: {error}"}
+
+        retriever = self._get_retriever()
         try:
             await retriever.check()
         except Exception as e:

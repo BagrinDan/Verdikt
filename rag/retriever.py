@@ -33,6 +33,10 @@ class Retriever:
 
     # Main method
     async def search(self, query: str, k: int | None = None, source: str | None = None) -> list[Hit]:
+        # Источника нет в базе: искать не в чем, иначе вернулись бы случайные чанки других источников
+        if source and source not in self.kb.sources:
+            return []
+
         k = k or self.k
         vector = (await self.client.embed(self.kb.model, [self.QUERY_PREFIX + query]))[0]
 

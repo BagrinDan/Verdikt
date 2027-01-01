@@ -26,6 +26,9 @@
 
 #settings-dialog label.check { display: flex; align-items: center; gap: 8px; margin-top: 16px; cursor: pointer; }
 
+#settings-dialog label.check:has(input:disabled) { opacity: 0.5; cursor: default; }
+#set-rag-msg { margin: 4px 0 0; color: #d9a21b; font-size: 0.8rem; overflow-wrap: anywhere; }
+
 #settings-dialog select {
     width: 100%;
     padding: 8px 10px;

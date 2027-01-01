@@ -7,6 +7,7 @@
     const detectorSelect = document.getElementById("set-detector");
     const advisorSelect = document.getElementById("set-advisor");
     const ragCheckbox = document.getElementById("set-rag");
+    const ragMsg = document.getElementById("set-rag-msg");
 
     function fillSelect(select, names, current) {
         select.textContent = "";
@@ -19,6 +20,24 @@
         if (names.includes(current)) select.value = current;
     }
 
+    // База RAG негодная: галочка снята и неактивна, рядом причина. error = null, если база годная
+    function showRag(useRag, error) {
+        ragCheckbox.checked = useRag && !error;
+        ragCheckbox.disabled = Boolean(error);
+        ragMsg.textContent = error ? "RAG is not available: " + error : "";
+        ragMsg.hidden = !error;
+    }
+
+    // Не удалось спросить - галочку не блокируем: при сохранении базу всё равно проверит сервер
+    async function fetchRagError() {
+        try {
+            const res = await fetch("/rag/status");
+            return res.ok ? (await res.json()).base_error : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
     async function openSettings() {
         msg.textContent = "Loading...";
         saveButton.disabled = true;             // пока данные не загружены, сохранять нечего
@@ -27,14 +46,16 @@
         dlg.showModal();
 
         try {
-            const [modelsRes, profileRes] = await Promise.all([fetch("/api/models"), fetch("/api/settings")]);
+            const [modelsRes, profileRes, ragError] = await Promise.all([
+                fetch("/api/models"), fetch("/api/settings"), fetchRagError(),
+            ]);
             if (!modelsRes.ok || !profileRes.ok) throw new Error("server error");
 
             const names = (await modelsRes.json()).map(m => m.name).filter(n => !n.includes("embed"));
             const profile = await profileRes.json();
 
             presetSelect.value = profile.preset;
-            ragCheckbox.checked = profile.use_rag;
+            showRag(profile.use_rag, ragError);
             fillSelect(detectorSelect, names, profile.detector_model);
             fillSelect(advisorSelect, names, profile.advisor_model);
 

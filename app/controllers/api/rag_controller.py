@@ -10,4 +10,7 @@ router = APIRouter(prefix="/rag", tags=["rag"])
 @router.get("/status")
 async def status(service: SettingsService = Depends(get_settings_service)):
     profile = service.get_active_profile()
-    return await RagService(enabled=profile.use_rag).status()
+    rag = RagService(enabled=profile.use_rag)
+
+    # base_error: почему RAG нельзя включить (null, если можно), известно и при выключенном RAG
+    return {**await rag.status(), "base_error": rag.base_error()}

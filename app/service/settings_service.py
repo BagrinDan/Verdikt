@@ -5,6 +5,7 @@ from loguru import logger
 
 from app.config.settings import settings
 from app.models.domain.scan_profile import ScanProfile
+from app.service.rag_service import RagService
 from llm.ollama_client import OllamaClient
 
 # data/ уже в .gitignore: настройки пользователя не попадают в репозиторий
@@ -22,7 +23,13 @@ class SettingsService:
         }
 
     async def save(self, profile: ScanProfile) -> ScanProfile:
-        """Сохраняет профиль, если обе модели есть в Ollama. ValueError, если модели нет."""
+        """Сохраняет профиль, если обе модели есть в Ollama. ValueError, если модели нет или база RAG негодная."""
+        # Выключить RAG можно всегда, включить - только с годной базой
+        if profile.use_rag:
+            error = RagService().base_error()
+            if error:
+                raise ValueError(f"RAG cannot be enabled: {error}")
+
         available = {m["name"] for m in await self.client.list_models()}
         
         for name in (profile.detector_model, profile.advisor_model):
